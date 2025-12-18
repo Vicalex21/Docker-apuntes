@@ -1,0 +1,50 @@
+services:
+  web:
+    build: ./backend
+    container_name: nube-web
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: nube-db
+      DB_PORT: 3306
+      DB_NAME: appdb
+      DB_USER: appuser
+      DB_PASSWORD: apppass
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - nube-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(0)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db:
+    image: mariadb:11
+    container_name: nube-db
+    environment:
+      MARIADB_DATABASE: appdb
+      MARIADB_USER: appuser
+      MARIADB_PASSWORD: apppass
+      MARIADB_ROOT_PASSWORD: root
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - nube-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost", "-u", "appuser", "-papppass"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  nube-net:
+    driver: bridge
+
+volumes:
+  db_data:

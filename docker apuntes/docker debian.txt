@@ -1,0 +1,152 @@
+mkdir examen-docker-node
+cd examen-docker-node
+
+mkdir backend (esto dentro del cd)
+
+touch docker-compose.yml
+touch init.sql
+touch backend/index.js
+touch backend/package.json
+touch backend/Dockerfile
+
+ls -R
+o
+sudo apt install tree -y
+tree
+
+----------------------------------------
+nano init.sql
+
+CREATE DATABASE IF NOT EXISTS appdb;
+USE appdb;
+
+CREATE TABLE IF NOT EXISTS personas (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nombre VARCHAR(100) NOT NULL,
+  cargo VARCHAR(100) NOT NULL
+);
+
+INSERT INTO personas (nombre, cargo) VALUES
+('Juan Perez', 'Administrador'),
+('Maria Soto', 'Desarrolladora');
+
+---------------------------------------------
+nano backend/package.json
+
+{
+  "name": "node-docker-app",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "mysql2": "^3.9.0"
+  }
+}
+
+------------------------------
+nano backend/Dockerfile
+
+FROM node:20-alpine
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm install --production
+
+COPY . .
+
+EXPOSE 3000
+
+CMD ["npm", "start"]
+----------------------------------
+nano backend/index.js
+
+const express = require('express');
+const mysql = require('mysql2/promise');
+
+const app = express();
+const PORT = 3000;
+
+async function start() {
+  try {
+    const db = await mysql.createPool({
+      host: process.env.DB_HOST,
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
+      waitForConnections: true
+    });
+
+    console.log('Conectado a MariaDB ✔️');
+
+    app.get('/', async (req, res) => {
+      try {
+        const [rows] = await db.query('SELECT * FROM personas');
+        let html = '<h1>Personas registradas</h1><ul>';
+
+        rows.forEach(p => {
+          html += `<li>${p.nombre} - ${p.cargo}</li>`;
+        });
+
+        html += '</ul><p>Agrega personas desde la consola del contenedor</p>';
+        res.send(html);
+      } catch (err) {
+        res.status(500).send('Error DB');
+      }
+    });
+
+    app.listen(PORT, () => {
+      console.log(`Web corriendo en puerto ${PORT}`);
+    });
+
+  } catch (err) {
+    console.error('Error conectando a la DB', err);
+  }
+}
+
+start();
+---------------------------------------
+nano docker-compose.yml
+
+services:
+  web:
+    build: ./backend
+    container_name: node_web
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: db
+      DB_USER: appuser
+      DB_PASSWORD: apppass
+      DB_NAME: appdb
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: mariadb:11
+    container_name: mariadb_db
+    environment:
+      MARIADB_DATABASE: appdb
+      MARIADB_USER: appuser
+      MARIADB_PASSWORD: apppass
+      MARIADB_ROOT_PASSWORD: root
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost", "-uappuser", "-papppass"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  db_data:
+----------------------------------
+
+docker compose down -v
+docker compose up -d --build
